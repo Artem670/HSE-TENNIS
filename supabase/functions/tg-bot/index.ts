@@ -43,6 +43,7 @@ const pname = (p: any) => `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() ||
 const quote = (ids: string[]) => ids.map((i) => '"' + i + '"').join(',');
 
 const HELP = 'Команды (или кнопки внизу):\n/zayavki заявки: одобрить или отклонить с причиной\n/treni тренировки, состав, посещаемость, CSV\n/find Иван найти участника («найти Иван» тоже работает)\n/send текст рассылка участникам бота\n/otzyvy оценки тренировок\n/stat сводка по клубу\n/uvedy последние уведомления\n/help это сообщение';
+const WELCOME_GUEST = 'Привет! Это бот клуба Теннис Лаб 🎾 студенческий теннис НИУ ВШЭ Пермь.\n\nЗдесь можно узнать, где и когда тренировки, что взять с собой, сколько стоит и как отменить запись. Спрашивай обычным сообщением или жми кнопки внизу.\n\nЧтобы я присылал напоминания и просил отзыв после тренировки, укажи свой ник Telegram в профиле на сайте и нажми /start ещё раз: ' + SITE;
 const MENU_TEXTS = ['Заявки', 'Тренировки', 'Статистика', 'Уведомления'];
 
 async function uvedy() {
@@ -303,7 +304,7 @@ async function participantHandle(m: any, pid: string, cid: string) {
   target = cid;
   if (!txt) return;
   if (txt.startsWith('/start') || txt.startsWith('/help')) {
-    return send('Привет! Это бот Теннис Лаб. Здесь я пришлю напоминания о тренировках и оценю, как всё прошло. Спрашивай: где, когда, что взять, сколько стоит, как отменить.', { reply_markup: PMENU });
+    return send('Привет, ты подключён ✅ Это бот клуба Теннис Лаб 🎾\n\nЧто я умею:\n• напоминаю о тренировке накануне\n• после занятия спрошу, как всё прошло (оценка от 1 до 5)\n• отвечаю на вопросы: где, когда, что взять, сколько стоит, как отменить\n• передаю твой вопрос организатору, если сам не знаю ответа\n\nПросто напиши сообщение или жми кнопки внизу.', { reply_markup: PMENU });
   }
   if (txt.includes('Где и что взять')) return send((await faq('где')) + '\n\n' + ((await faq('что взять'))?.split('\n').slice(1).join('\n') ?? ''), { reply_markup: PMENU });
   if (txt.includes('Когда тренировка')) return send((await faq('когда')) ?? 'Пока ближайших тренировок нет', { reply_markup: PMENU });
@@ -562,12 +563,24 @@ async function handle(u: any) {
     if (pid) return participantHandle(m, pid, cid);
     const prof = await linkParticipant(m.from, cid); // участник нажал Start: связываем по нику Telegram
     if (prof) return participantHandle({ ...m, text: '/start' }, prof.id, cid);
-    const who = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Без имени';
-    await api('sendMessage', { chat_id: cid, text: 'Привет! Не нашёл твой ник Telegram среди участников клуба. Проверь, что он указан в профиле на сайте, и нажми Start ещё раз. Я также передал организатору просьбу о доступе.' });
-    target = owner;
-    await send(`${who}${m.from?.username ? ' @' + m.from.username : ''} написал боту, но не найден среди участников. Дать доступ к данным клуба?`, {
-      reply_markup: { inline_keyboard: [[{ text: '🎓 Это тренер', callback_data: `gc:${cid}:${who}`.slice(0, 64) }], [{ text: '👀 Дать просмотр', callback_data: `gr:${cid}:${who}`.slice(0, 64) }]] } });
-    return;
+    const t0 = String(m.text ?? '').trim();
+    if (t0.toLowerCase().startsWith('/access')) { // тренер или помощник просит доступ
+      const who = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Без имени';
+      await api('sendMessage', { chat_id: cid, text: 'Запрос отправлен организатору, подожди подтверждения 🙌' });
+      target = owner;
+      await send(`${who}${m.from?.username ? ' @' + m.from.username : ''} просит доступ к боту. Кто это?`, {
+        reply_markup: { inline_keyboard: [[{ text: '🎓 Это тренер', callback_data: `gc:${cid}:${who}`.slice(0, 64) }], [{ text: '👀 Дать просмотр', callback_data: `gr:${cid}:${who}`.slice(0, 64) }]] } });
+      return;
+    }
+    // гость, которого нет в клубе по нику: приветствие и общие ответы без доступа к данным
+    if (t0.startsWith('/start') || !t0 || t0.startsWith('/help')) {
+      return send(WELCOME_GUEST, { reply_markup: PMENU });
+    }
+    if (t0.includes('Где и что взять')) return send((await faq('где')) + '\n\n' + ((await faq('что взять'))?.split('\n').slice(1).join('\n') ?? ''), { reply_markup: PMENU });
+    if (t0.includes('Когда тренировка')) return send((await faq('когда')) ?? 'Пока ближайших тренировок нет', { reply_markup: PMENU });
+    const gans = await faq(t0);
+    if (gans) return send(gans, { reply_markup: PMENU });
+    return send('Не нашёл твой ник Telegram в профиле на сайте, поэтому не могу передать вопрос организатору. Добавь ник в профиль (' + SITE + ') и нажми /start ещё раз. Если ты тренер или помогаешь организатору, отправь /access.', { reply_markup: PMENU });
   }
   const txt = String(m.text ?? '');
   const cmd = txt.split(/[\s@]/)[0].toLowerCase();
@@ -605,8 +618,28 @@ async function handle(u: any) {
   return send(HELP, { reply_markup: MENU });
 }
 
+const AVATAR = 'https://raw.githubusercontent.com/Artem670/hse-tennis/tg-bot-functions/supabase/functions/tg-bot/avatar.png';
+async function setupProfile() {
+  if (await getState('prof_v2')) return;
+  await setState('prof_v2', '1');
+  const r: Record<string, unknown> = {};
+  r.name = (await api('setMyName', { name: 'Теннис Лаб' })).ok;
+  r.about = (await api('setMyShortDescription', { short_description: 'Тренировки, напоминания и отзывы теннисного клуба ВШЭ Пермь 🎾' })).ok;
+  r.desc = (await api('setMyDescription', { description: 'Теннис Лаб: студенческий теннисный клуб НИУ ВШЭ Пермь 🎾\n\nНапоминаю о тренировках, отвечаю на вопросы (где, когда, что взять, сколько стоит) и собираю отзывы после занятий.\n\nНажми Start. Чтобы я тебя узнал, в профиле на сайте должен быть указан твой ник Telegram.\n\nЗапись на тренировки: ' + SITE })).ok;
+  try {
+    const img = await (await fetch(AVATAR)).blob();
+    const fd = new FormData();
+    fd.append('photo', JSON.stringify({ type: 'static', photo: 'attach://pic' }));
+    fd.append('pic', img, 'avatar.png');
+    const pr = await (await fetch(`https://api.telegram.org/bot${token}/setMyProfilePhoto`, { method: 'POST', body: fd })).json();
+    r.photo = pr.ok ? true : String(pr.description);
+  } catch (e) { r.photo = String(e); }
+  await sendTo(owner, 'Профиль бота обновлён: ' + JSON.stringify(r));
+}
+
 Deno.serve(async () => {
   if (!token || !owner) return new Response('no telegram secrets', { status: 500 });
+  try { await setupProfile(); } catch (e) { console.error('profile', String(e)); }
   await api('setMyCommands', { commands: [
     { command: 'zayavki', description: 'Заявки в клуб' }, { command: 'treni', description: 'Тренировки, состав, посещаемость' },
     { command: 'find', description: 'Найти участника' }, { command: 'send', description: 'Рассылка участникам бота' },
