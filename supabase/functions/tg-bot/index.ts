@@ -16,6 +16,7 @@ const rpc = (fn: string, args: unknown) =>
 const upsert = (table: string, row: unknown) =>
   fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...h, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(row) });
 const MENU = { keyboard: [[{ text: '📥 Заявки' }, { text: '🎾 Тренировки' }], [{ text: '📊 Статистика' }, { text: '🔔 Уведомления' }]], resize_keyboard: true, is_persistent: true };
+const COACHES = ['elliziess']; // ники тренеров (в нижнем регистре), роль выдаётся автоматически
 const CMENU = { keyboard: [[{ text: '🎾 Тренировки' }]], resize_keyboard: true, is_persistent: true };
 const PMENU = { keyboard: [[{ text: '🗓 Когда тренировка' }, { text: '📍 Где и что взять' }], [{ text: '💬 Написать организатору' }]], resize_keyboard: true, is_persistent: true };
 let target = owner; // кому отвечаем сейчас (обработка идёт по очереди)
@@ -561,6 +562,14 @@ async function handle(u: any) {
     if (m.chat?.type !== 'private') return;
     const pid = await participantOf(cid);
     if (pid) return participantHandle(m, pid, cid);
+    const un = String(m.from?.username ?? '').toLowerCase();
+    if (COACHES.includes(un)) { // тренер из списка организатора получает роль сразу
+      const who = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || un;
+      await upsert('tg_users', { chat_id: Number(cid), name: who, role: 'coach' });
+      await sendTo(owner, `🎓 Тренер @${un} подключился к боту.`);
+      await send('Привет! Ты в боте как тренер 🎾 Кнопка «Тренировки»: состав, у кого нужна ракетка, отметка пришедших. За 2 часа до тренировки пришлю состав сам.', { reply_markup: CMENU });
+      return;
+    }
     const prof = await linkParticipant(m.from, cid); // участник нажал Start: связываем по нику Telegram
     if (prof) return participantHandle({ ...m, text: '/start' }, prof.id, cid);
     const t0 = String(m.text ?? '').trim();
