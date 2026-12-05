@@ -17,6 +17,7 @@ const upsert = (table: string, row: unknown) =>
   fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...h, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(row) });
 const MENU = { keyboard: [[{ text: '📥 Заявки' }, { text: '🎾 Тренировки' }], [{ text: '📊 Статистика' }, { text: '🔔 Уведомления' }]], resize_keyboard: true, is_persistent: true };
 const DMENU = { keyboard: [[{ text: '🎾 Тренировки' }, { text: '⭐ Отзывы' }]], resize_keyboard: true, is_persistent: true };
+const DEPUTIES = ['shermses']; // ники замов, роль выдаётся автоматически
 const COACHES = ['elliziess']; // ники тренеров (в нижнем регистре), роль выдаётся автоматически
 const CMENU = { keyboard: [[{ text: '🎾 Тренировки' }]], resize_keyboard: true, is_persistent: true };
 const PMENU = { keyboard: [[{ text: '🗓 Когда тренировка' }, { text: '📍 Где и что взять' }], [{ text: '💬 Написать организатору' }]], resize_keyboard: true, is_persistent: true };
@@ -588,6 +589,13 @@ async function handle(u: any) {
       await upsert('tg_users', { chat_id: Number(cid), name: who, role: 'coach' });
       await sendTo(owner, `🎓 Тренер @${un} подключился к боту.`);
       await send('Привет! Ты в боте как тренер 🎾 Кнопка «Тренировки»: состав, у кого нужна ракетка, отметка пришедших. За 2 часа до тренировки пришлю состав сам.', { reply_markup: CMENU });
+      return;
+    }
+    if (DEPUTIES.includes(un)) { // зам из списка организатора: отзывы и составы без денег
+      const who = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || un;
+      await upsert('tg_users', { chat_id: Number(cid), name: who, role: 'deputy' });
+      await sendTo(owner, `🧑‍💼 Зам @${un} подключилась к боту.`);
+      await send('Привет! Ты в боте как зам. «🎾 Тренировки»: кто идёт и кому нужна ракетка (без оплат). «⭐ Отзывы»: оценки после тренировок.', { reply_markup: DMENU });
       return;
     }
     const prof = await linkParticipant(m.from, cid); // участник нажал Start: связываем по нику Telegram
