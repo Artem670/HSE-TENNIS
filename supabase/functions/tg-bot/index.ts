@@ -16,9 +16,11 @@ const rpc = (fn: string, args: unknown) =>
 const upsert = (table: string, row: unknown) =>
   fetch(`${url}/rest/v1/${table}`, { method: 'POST', headers: { ...h, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(row) });
 const MENU = { keyboard: [[{ text: '📥 Заявки' }, { text: '🎾 Тренировки' }], [{ text: '📊 Статистика' }, { text: '🔔 Уведомления' }]], resize_keyboard: true, is_persistent: true };
+const CMENU = { keyboard: [[{ text: '🎾 Тренировки' }]], resize_keyboard: true, is_persistent: true };
 const PMENU = { keyboard: [[{ text: '🗓 Когда тренировка' }, { text: '📍 Где и что взять' }], [{ text: '💬 Написать организатору' }]], resize_keyboard: true, is_persistent: true };
 let target = owner; // кому отвечаем сейчас (обработка идёт по очереди)
 let canEdit = false; // организатор может отмечать и одобрять, остальные только смотрят
+let isCoach = false; // тренер: видит составы и отмечает посещаемость, без денег, заявок и статистики
 const sendTo = (chat: string | number, text: string, extra: Record<string, unknown> = {}) =>
   api('sendMessage', { chat_id: chat, text: text.slice(0, 4000), disable_web_page_preview: true, ...extra });
 const send = (text: string, extra: Record<string, unknown> = {}) => sendTo(target, text, extra);
@@ -133,7 +135,7 @@ async function rosterView(id: string, edit: boolean) {
   const mk = (s: any) => (s.attendance === 'attended' ? '✅' : s.attendance === 'no_show' ? '❌' : '▫️');
   const line = (s: any, i: number, withMark: boolean) => {
     const p = pm[s.user_id] ?? {};
-    return `${i + 1}. ${withMark ? mk(s) + ' ' : ''}${pname(p)}${p.telegram ? ' @' + p.telegram : ''}${p.level ? ', ур. ' + p.level : ''}${s.needs_racket ? ' 🎾' : ''}${s.paid ? ' 💰' : ''}`;
+    return `${i + 1}. ${withMark ? mk(s) + ' ' : ''}${pname(p)}${p.telegram ? ' @' + p.telegram : ''}${p.level ? ', ур. ' + p.level : ''}${s.needs_racket ? ' 🎾' : ''}${s.paid && !isCoach ? ' 💰' : ''}`;
   };
   const going = su.filter((s) => s.status === 'going');
   const wait = su.filter((s) => s.status === 'waitlist');
@@ -142,9 +144,9 @@ async function rosterView(id: string, edit: boolean) {
   const came = going.filter((s) => s.attendance === 'attended').length;
   const miss = going.filter((s) => s.attendance === 'no_show').length;
   let t = `${ev.data.title}, ${fmt(ev.data.starts_at)}\nЗаписано ${going.length} из ${ev.data.capacity}`;
-  if (going.length) t += `\nНужна ракетка: ${needR}, оплатили: ${paid} из ${going.length}`;
+  if (going.length) t += `\nНужна ракетка: ${needR}${isCoach ? '' : `, оплатили: ${paid} из ${going.length}`}`;
   if (came || miss) t += `\nПришли: ${came}, не пришли: ${miss}`;
-  t += '\n🎾 нужна ракетка, 💰 оплатил\n\n' + (going.length ? going.map((s, i) => line(s, i, edit)).join('\n') : 'Пока никого');
+  t += (isCoach ? '\n🎾 нужна ракетка\n\n' : '\n🎾 нужна ракетка, 💰 оплатил\n\n') + (going.length ? going.map((s, i) => line(s, i, edit)).join('\n') : 'Пока никого');
   if (wait.length) t += `\n\nЛист ожидания (${wait.length}):\n` + wait.map((s, i) => line(s, i, false)).join('\n');
   const kb: any[] = [];
   if (edit && going.length) {
@@ -153,13 +155,13 @@ async function rosterView(id: string, edit: boolean) {
       const short = (pm[s.user_id]?.first_name || 'Участник').slice(0, 14);
       kb.push([{ text: `✅ ${short}`, callback_data: `at:${s.id}:a` }, { text: `❌ ${short}`, callback_data: `at:${s.id}:n` }]);
     }
-    kb.push([{ text: '📄 Скачать CSV для таблицы', callback_data: `csv:${id}`.slice(0, 64) }]);
+    if (!isCoach) kb.push([{ text: '📄 Скачать CSV для таблицы', callback_data: `csv:${id}`.slice(0, 64) }]);
   }
   return { text: t, kb };
 }
 
 async function roster(id: string) {
-  const v = await rosterView(id, canEdit);
+  const v = await rosterView(id, canEdit || isCoach);
   return send(v.text, v.kb.length ? { reply_markup: { inline_keyboard: v.kb } } : {});
 }
 
@@ -466,6 +468,10 @@ async function tick() {
       await setState(`rem:${e.id}`, '1');
       const v = await rosterView(e.id, false);
       await send(`⏰ Скоро тренировка\n\n${v.text}`);
+      isCoach = true;
+      const vc = await rosterView(e.id, true);
+      isCoach = false;
+      for (const cc of await coachChats()) await sendTo(cc, `⏰ Скоро тренировка\n\n${vc.text}`, vc.kb.length ? { reply_markup: { inline_keyboard: vc.kb } } : {});
     }
     if (hrs > 3 && !seen.has(`prm:${e.id}`)) { // напоминание записанным участникам
       await setState(`prm:${e.id}`, '1');
@@ -486,9 +492,15 @@ async function tick() {
   }
 }
 
-async function viewers(): Promise<string[]> {
-  const r = await db('tg_users?select=chat_id');
-  return Array.isArray(r) ? r.map((x) => String(x.chat_id)) : [];
+async function staff(): Promise<Record<string, string>> {
+  const r = await db('tg_users?select=chat_id,role');
+  const m: Record<string, string> = {};
+  if (Array.isArray(r)) for (const x of r) m[String(x.chat_id)] = x.role === 'coach' ? 'coach' : 'viewer';
+  return m;
+}
+async function coachChats(): Promise<string[]> {
+  const m = await staff();
+  return Object.keys(m).filter((k) => m[k] === 'coach');
 }
 
 async function participantOf(cid: string): Promise<string | null> {
@@ -503,6 +515,8 @@ async function handle(u: any) {
     const isOwner = from === owner;
     target = from;
     canEdit = isOwner;
+    const roles = await staff();
+    isCoach = !isOwner && roles[from] === 'coach';
     const d = String(cq.data);
     if (!isOwner && d.startsWith('sv:')) {
       const pid = await participantOf(from);
@@ -510,12 +524,12 @@ async function handle(u: any) {
       await api('answerCallbackQuery', { callback_query_id: cq.id });
       return rate(cq, pid);
     }
-    if (!isOwner && !(await viewers()).includes(from)) return;
+    if (!isOwner && !roles[from]) return;
     await api('answerCallbackQuery', { callback_query_id: cq.id });
     const onlyOwner = () => api('sendMessage', { chat_id: from, text: 'Это действие доступно только организатору' });
     if (d.startsWith('ev:')) await roster(d.slice(3));
     else if (d.startsWith('ap:')) { if (isOwner) await approve(d.slice(3)); else await onlyOwner(); }
-    else if (d.startsWith('at:')) { if (isOwner) { const [, sid, val] = d.split(':'); await mark(sid, val, cq.message?.message_id); } else await onlyOwner(); }
+    else if (d.startsWith('at:')) { if (isOwner || isCoach) { const [, sid, val] = d.split(':'); await mark(sid, val, cq.message?.message_id); } else await onlyOwner(); }
     else if (d.startsWith('csv:')) { if (isOwner) await csv(d.slice(4)); else await onlyOwner(); }
     else if (d.startsWith('bc:')) {
       if (!isOwner) return onlyOwner();
@@ -525,11 +539,12 @@ async function handle(u: any) {
       if (!isOwner) return onlyOwner();
       await setState(`rej:${owner}`, d.slice(3));
       await send('Напиши причину отказа одним сообщением. Участник увидит её на сайте. Чтобы передумать, отправь /cancel');
-    } else if (d.startsWith('gr:') && isOwner) {
+    } else if ((d.startsWith('gr:') || d.startsWith('gc:')) && isOwner) {
       const [, id, nm] = d.split(':');
-      await upsert('tg_users', { chat_id: Number(id), name: nm ?? '' });
-      await send(`Доступ на просмотр выдан: ${nm || id} ✅`); // target = владелец
-      await api('sendMessage', { chat_id: id, text: 'Доступ открыт, можно пользоваться кнопками внизу 👇', reply_markup: MENU });
+      const coach = d.startsWith('gc:');
+      await upsert('tg_users', { chat_id: Number(id), name: nm ?? '', role: coach ? 'coach' : 'viewer' });
+      await send(`${coach ? 'Роль тренера выдана' : 'Доступ на просмотр выдан'}: ${nm || id} ✅`);
+      await api('sendMessage', { chat_id: id, text: coach ? 'Привет! Ты в боте как тренер. Кнопка «🎾 Тренировки»: состав, у кого нужна ракетка, отметка пришедших. За 2 часа до тренировки пришлю состав сам.' : 'Доступ открыт, можно пользоваться кнопками внизу 👇', reply_markup: coach ? CMENU : MENU });
     }
     return;
   }
@@ -539,7 +554,9 @@ async function handle(u: any) {
   const isOwner = cid === owner;
   target = cid;
   canEdit = isOwner;
-  if (!isOwner && !(await viewers()).includes(cid)) {
+  const roles = await staff();
+  isCoach = !isOwner && roles[cid] === 'coach';
+  if (!isOwner && !roles[cid]) {
     if (m.chat?.type !== 'private') return;
     const pid = await participantOf(cid);
     if (pid) return participantHandle(m, pid, cid);
@@ -549,7 +566,7 @@ async function handle(u: any) {
     await api('sendMessage', { chat_id: cid, text: 'Привет! Не нашёл твой ник Telegram среди участников клуба. Проверь, что он указан в профиле на сайте, и нажми Start ещё раз. Я также передал организатору просьбу о доступе.' });
     target = owner;
     await send(`${who}${m.from?.username ? ' @' + m.from.username : ''} написал боту, но не найден среди участников. Дать доступ к данным клуба?`, {
-      reply_markup: { inline_keyboard: [[{ text: '👀 Дать просмотр', callback_data: `gr:${cid}:${who}`.slice(0, 64) }]] } });
+      reply_markup: { inline_keyboard: [[{ text: '🎓 Это тренер', callback_data: `gc:${cid}:${who}`.slice(0, 64) }], [{ text: '👀 Дать просмотр', callback_data: `gr:${cid}:${who}`.slice(0, 64) }]] } });
     return;
   }
   const txt = String(m.text ?? '');
@@ -572,6 +589,10 @@ async function handle(u: any) {
       }
       await delState(`rej:${owner}`); // нажал другую команду: забываем отказ
     }
+  }
+  if (isCoach) {
+    if (cmd === '/treni' || txt.includes('Тренировки')) return treni();
+    return send('Я покажу составы тренировок: нажми «🎾 Тренировки». Ответ организатору: просто напиши ему в личку.', { reply_markup: CMENU });
   }
   if (cmd === '/uvedy' || txt.includes('Уведомления')) return uvedy();
   if (cmd === '/zayavki' || txt.includes('Заявки')) return zayavki();
