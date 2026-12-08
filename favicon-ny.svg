@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="fbody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d70"/><stop offset=".5" stop-color="#e02a40"/><stop offset="1" stop-color="#9a1428"/></linearGradient>
+<linearGradient id="fshade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5a0a18" stop-opacity="0"/><stop offset="1" stop-color="#5a0a18" stop-opacity=".45"/></linearGradient>
+<radialGradient id="ffur" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".65" stop-color="#f3f7fc"/><stop offset="1" stop-color="#cfd9e8"/></radialGradient>
+<radialGradient id="fpom" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f1f5fb"/><stop offset="1" stop-color="#c3cfe0"/></radialGradient>
+<filter id="fblur" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="7"/></filter><clipPath id="c"><circle cx="32" cy="40" r="19"/></clipPath></defs><rect width="64" height="64" rx="14" fill="#0B5D3B"/><circle cx="32" cy="40" r="19" fill="#fff"/><g clip-path="url(#c)" fill="none" stroke="#0B5D3B" stroke-width="2"><circle cx="2" cy="40" r="24.2"/><circle cx="62" cy="40" r="24.2"/></g><g transform="translate(25.38 23.62) rotate(-22) scale(0.0814) translate(-200 -264)"><ellipse cx="200" cy="292" rx="150" ry="16" fill="#0a1a2a" opacity=".38" filter="url(#fblur)"/>
+<path d="M78 244 C70 150 128 70 212 60 C276 53 332 84 358 150 C340 132 304 126 280 154 C262 176 266 214 268 244 Z" fill="url(#fbody)"/>
+<path d="M78 244 C70 150 128 70 212 60 C276 53 332 84 358 150 C340 132 304 126 280 154 C262 176 266 214 268 244 Z" fill="url(#fshade)"/>
+<path d="M92 232 C88 156 134 88 206 76" fill="none" stroke="#ffc2cb" stroke-width="7" stroke-linecap="round" opacity=".5"/>
+<path d="M262 160 C252 190 258 220 262 244" fill="none" stroke="#6d0f1f" stroke-width="5" opacity=".35"/>
+<rect x="50" y="236" width="300" height="56" rx="28" fill="url(#ffur)"/><circle cx="60" cy="264" r="28" fill="url(#ffur)"/><circle cx="340" cy="264" r="28" fill="url(#ffur)"/>
+<rect x="60" y="270" width="280" height="22" rx="11" fill="#aebfd6" opacity=".28"/>
+<g fill="url(#fpom)"><circle cx="366" cy="152" r="38"/><circle cx="344" cy="138" r="20"/><circle cx="388" cy="136" r="19"/><circle cx="348" cy="174" r="20"/><circle cx="390" cy="170" r="19"/></g></g></svg>
