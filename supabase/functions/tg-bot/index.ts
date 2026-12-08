@@ -679,9 +679,26 @@ async function setupProfile() {
   await sendTo(owner, 'Профиль бота обновлён: ' + JSON.stringify(r));
 }
 
+const AVATAR_NY = 'https://raw.githubusercontent.com/Artem670/hse-tennis/tg-bot-functions/supabase/functions/tg-bot/avatar-ny.png';
+async function setupAvatarNy() {
+  if (await getState('ava_ny1')) return;
+  await setState('ava_ny1', '1');
+  let res: unknown = false;
+  try {
+    const img = await (await fetch(AVATAR_NY)).blob();
+    const fd = new FormData();
+    fd.append('photo', JSON.stringify({ type: 'static', photo: 'attach://pic' }));
+    fd.append('pic', img, 'avatar-ny.png');
+    const pr = await (await fetch(`https://api.telegram.org/bot${token}/setMyProfilePhoto`, { method: 'POST', body: fd })).json();
+    res = pr.ok ? true : String(pr.description);
+  } catch (e) { res = String(e); }
+  await sendTo(owner, 'Новогодняя аватарка бота: ' + JSON.stringify(res));
+}
+
 Deno.serve(async () => {
   if (!token || !owner) return new Response('no telegram secrets', { status: 500 });
   try { await setupProfile(); } catch (e) { console.error('profile', String(e)); }
+  try { await setupAvatarNy(); } catch (e) { console.error('avatar', String(e)); }
   await api('setMyCommands', { commands: [
     { command: 'zayavki', description: 'Заявки в клуб' }, { command: 'treni', description: 'Тренировки, состав, посещаемость' },
     { command: 'find', description: 'Найти участника' }, { command: 'send', description: 'Рассылка участникам бота' },
